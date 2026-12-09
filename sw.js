@@ -1,9 +1,10 @@
-const CACHE_NAME = 'scouting-cache-v7';
+const CACHE_NAME = 'scouting-cache-v8';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './sync.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

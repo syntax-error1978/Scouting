@@ -127,6 +127,19 @@ function migrateDepartments(oldObj) {
   });
 }
 
+/* ---------- SYNC-integratie ---------- */
+
+const SYNC_ENABLED_KEY = 'scouting_sync_enabled';
+
+function syncHook() {
+  return typeof syncIsLoggedIn === 'function' && syncIsLoggedIn();
+}
+
+// Bij opslaan: lokale cache bijwerken én naar server pushen indien ingelogd
+function saveData() {
+  localStorage.setItem(DATA_KEY, JSON.stringify(data));
+}
+
 let data = loadData();
 let settings = loadSettings();
 
@@ -320,6 +333,7 @@ function initCardActions() {
     vak.card.side = vak.card.side === 'A' ? 'B' : 'A';
     vak.card.sideStartDate = effDate;
     saveData();
+    if (syncHook()) syncSaveKaart(currentAfdeling, currentVak, vak.card.side, vak.card.sideStartDate);
     renderCardStatus();
     toast(`Kaart gedraaid naar kant ${vak.card.side}`);
   });
@@ -331,6 +345,7 @@ function initCardActions() {
     vak.card.side = 'A';
     vak.card.sideStartDate = effDate;
     saveData();
+    if (syncHook()) syncSaveKaart(currentAfdeling, currentVak, vak.card.side, vak.card.sideStartDate);
     renderCardStatus();
     toast('Nieuwe vangkaart geplaatst');
   });
@@ -355,6 +370,10 @@ function initTellingForm() {
     };
     vak.readings.push(reading);
     saveData();
+    if (syncHook()) {
+      const res = syncUpsertTelling(currentAfdeling, currentVak, reading, true);
+      if (res && res.queued) toast('Opgeslagen — wordt later gesynchroniseerd');
+    }
     renderVakHistorie();
     document.getElementById('tellingForm').reset();
     document.getElementById('tellingDatum').value = todayStr();
@@ -385,6 +404,7 @@ function renderVakHistorie() {
       const vak2 = getVak(currentAfdeling, currentVak);
       vak2.readings = vak2.readings.filter(r => r.id !== btn.dataset.id);
       saveData();
+      if (syncHook()) syncDeleteTelling(btn.dataset.id);
       renderVakHistorie();
     });
   });
@@ -432,8 +452,13 @@ function renderDuponchelia() {
     const trap2 = getDept(currentAfdeling).duponchelia[num];
     const aantal = Number(document.getElementById(`dupCount-${num}`).value) || 0;
     const date = document.getElementById(`dupDate-${num}`).value || todayStr();
-    trap2.readings.push({ id: genId(), date, aantal });
+    const newReading = { id: genId(), date, aantal };
+    trap2.readings.push(newReading);
     saveData();
+    if (syncHook()) {
+      const res = syncSaveBakTelling(currentAfdeling, num, newReading);
+      if (res && res.queued) toast('Opgeslagen — wordt later gesynchroniseerd');
+    }
     renderDuponchelia();
     toast(`Telling vangbak ${num} opgeslagen`);
   });
@@ -442,6 +467,7 @@ function renderDuponchelia() {
     const trap2 = getDept(currentAfdeling).duponchelia[num];
     trap2.pheromoneStartDate = todayStr();
     saveData();
+    if (syncHook()) syncSavePheromoon(currentAfdeling, num, trap2.pheromoneStartDate);
     renderDuponchelia();
     toast(`Feromoon vangbak ${num} vervangen`);
   });
@@ -896,6 +922,7 @@ function initSettingsModal() {
     settings.cardMaxDays = Number(document.getElementById('cardMaxDays').value) || 14;
     settings.pheromoneMaxDays = Number(document.getElementById('pheromoneMaxDays').value) || 42;
     saveSettings();
+    if (syncHook()) syncSaveSettings(settings);
     renderScoutenTab();
     toast('Instellingen opgeslagen');
     modal.classList.add('hidden');
@@ -972,6 +999,64 @@ function initSettingsModal() {
   });
 }
 
+/* ---------- Login & sync ---------- */
+
+function initLoginLayer() {
+  const overlay = document.getElementById('loginOverlay');
+  const form = document.getElementById('loginForm');
+
+  // Al-in-ingedlogd? Overlay verbergen en syncen
+  if (syncIsLoggedIn()) {
+    overlay.classList.add('hidden');
+    doInitialSync();
+  } else {
+    overlay.classList.remove('hidden');
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginError');
+      errEl.textContent = '';
+      try {
+        await pbLogin(email, password);
+        overlay.classList.add('hidden');
+        await doInitialSync();
+        toast('Ingelogd — data gesynchroniseerd');
+      } catch (err) {
+        errEl.textContent = err.message;
+      }
+    });
+  }
+}
+
+async function doInitialSync() {
+  const r = await syncNow();
+  if (r.ok) {
+    if (r.data.departments) {
+      data.departments = r.data.departments;
+    }
+    if (r.data.settings) {
+      settings = { ...defaultSettings(), ...r.data.settings };
+      saveSettings();
+    }
+    saveData();
+    populateAfdelingSelects();
+    renderScoutenTab();
+    renderAnalyse();
+  } else if (r.reason === 'niet-ingelogd') {
+    pbLogout();
+    document.getElementById('loginOverlay').classList.remove('hidden');
+  } else {
+    toast('Geen verbinding — offline modus, tellingen worden later gesynchroniseerd');
+  }
+}
+
+function syncStatusChanged(online) {
+  const el = document.getElementById('syncIndicator');
+  if (!el) return;
+  el.textContent = online ? '🟢 Online — gesynchroniseerd' : '🔴 Offline — wordt later gesynchroniseerd';
+}
+
 /* ---------- Service worker ---------- */
 
 function initServiceWorker() {
@@ -998,6 +1083,7 @@ function initServiceWorker() {
 
 function init() {
   renderBugIconPlaceholders();
+  initLoginLayer();
   initTabs();
   initSelectors();
   initCardActions();
