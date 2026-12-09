@@ -103,6 +103,55 @@ python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_
 
 PyTorch noemt een AMD-kaart onder ROCm ook `cuda`, dat klopt.
 
+### 2c. Windows 11 (bv. werklaptop)
+
+Werk in **PowerShell** (startmenu → "PowerShell" of "Terminal").
+
+**Eerst: welke videokaart?** Open Taakbeheer (Ctrl+Shift+Esc) → *Prestaties* → *GPU*.
+- **NVIDIA**: prima, volg de stappen hieronder.
+- **Alleen Intel of AMD**: trainen in PyTorch gaat op Windows dan via de processor en is erg
+  traag (een nacht of langer). Train dan liever op een pc met een NVIDIA-kaart en gebruik deze
+  laptop voor labelen en testen.
+
+```powershell
+# Driver controleren: je NVIDIA-kaart moet in de lijst staan
+nvidia-smi
+
+# uv installeren (geen beheerdersrechten nodig), daarna PowerShell sluiten en opnieuw openen
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# Python-omgeving
+uv venv --python 3.12 $HOME\vangkaart-env
+& $HOME\vangkaart-env\Scripts\Activate.ps1
+
+# PyTorch MET CUDA: op Windows is de standaardversie alleen-CPU, dus de index is verplicht.
+# Neem het actuele commando van https://pytorch.org (Windows, Pip, CUDA); het lijkt op:
+uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+uv pip install -r requirements.txt
+
+# Test, verwacht: True  NVIDIA ...
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+Aandachtspunten op Windows:
+- **Activeren geblokkeerd** ("running scripts is disabled")? Eenmalig:
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Mag dat niet van IT, gebruik dan de
+  Python uit de omgeving direct: `& $HOME\vangkaart-env\Scripts\python.exe ...`.
+- **Geeft de test `False`**: dan is de alleen-CPU-versie geïnstalleerd. Installeer torch opnieuw
+  met `--index-url` (en `--reinstall`).
+- **Gebruik `$HOME` in plaats van `~`** in paden, bv. `--out $HOME\dataset` en
+  `data=$HOME\dataset\data.yaml`. PowerShell vult `~` niet in voor andere programma's.
+- **Zet de dataset niet in een OneDrive-map** (zoals Documenten of Bureaublad als die
+  synchroniseren). Een trainingsset bestaat uit duizenden tegelbestanden; OneDrive gaat die
+  allemaal uploaden en dat vertraagt alles. `$HOME\dataset` is meestal veilig.
+- **Werklaptop:** virusscanners en bedrijfsbeleid kunnen downloads (van modellen en pakketten) of
+  het draaien van scripts blokkeren. Krijg je vreemde netwerk- of toegangsfouten, vraag dan IT.
+- Begin met `workers=2` bij het trainen; op Windows gaat het laden van data met veel workers
+  soms mis.
+
+**Labelen kan op een andere pc blijven.** Voor het trainen heb je alleen de YOLO-export (zip) uit
+Label Studio nodig. Kopieer die naar deze laptop, pak hem uit en ga verder met stap 4.
+
 ## 3. Labelen met Label Studio
 
 ```bash

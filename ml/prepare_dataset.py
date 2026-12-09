@@ -98,6 +98,8 @@ def tile_image(img, boxes, tile, overlap, min_visible):
 
 def main():
     args = parse_args()
+    # PowerShell vult ~ niet zelf in, dus doen we dat hier.
+    args.export, args.out = args.export.expanduser(), args.out.expanduser()
     names = read_classes(args.export)
     image_dir, label_dir = args.export / "images", args.export / "labels"
     if not image_dir.is_dir():

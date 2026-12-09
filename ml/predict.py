@@ -104,10 +104,12 @@ def detect(model, img, tile, overlap, conf, iou_thr):
 
 def main():
     args = parse_args()
-    files = collect_images(args.inputs)
+    # PowerShell vult ~ niet zelf in, dus doen we dat hier.
+    args.out = args.out.expanduser()
+    files = collect_images([p.expanduser() for p in args.inputs])
     if not files:
         sys.exit("geen foto's gevonden")
-    model = YOLO(args.model, task="detect")
+    model = YOLO(str(Path(args.model).expanduser()), task="detect")
     names = model.names
     args.out.mkdir(parents=True, exist_ok=True)
     if args.save_labels:
