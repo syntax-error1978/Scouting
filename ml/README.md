@@ -152,6 +152,48 @@ Aandachtspunten op Windows:
 **Labelen kan op een andere pc blijven.** Voor het trainen heb je alleen de YOLO-export (zip) uit
 Label Studio nodig. Kopieer die naar deze laptop, pak hem uit en ga verder met stap 4.
 
+### 2d. CachyOS / Arch Linux (bv. laptop met RTX 4070)
+
+CachyOS gebruikt standaard de **fish**-shell. Een paar commando's werken daar anders dan in bash;
+die staan hieronder apart.
+
+```fish
+# Benodigdheden
+sudo pacman -S --needed git uv
+
+# Driver controleren: de NVIDIA-kaart moet in de lijst staan
+nvidia-smi
+```
+
+Werkt `nvidia-smi` niet, installeer dan de NVIDIA-driver via **CachyOS Hello** of met
+`sudo chwd -a` (automatische hardwaredetectie), en herstart.
+
+```fish
+# Python-omgeving (uv haalt zelf Python 3.12 op; de systeem-Python van Arch is te nieuw voor PyTorch)
+uv venv --python 3.12 ~/vangkaart-env
+source ~/vangkaart-env/bin/activate.fish      # in fish: .fish erachter!
+
+# PyTorch (de standaardversie bevat CUDA al) en de rest
+uv pip install torch torchvision
+cd ~/Scouting/ml
+uv pip install -r requirements.txt
+
+# Test, verwacht: True  NVIDIA GeForce RTX 4070 Laptop GPU
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+
+# Label Studio, apart van de trainingsomgeving
+uv tool install label-studio
+fish_add_path ~/.local/bin                    # eenmalig, zodat 'label-studio' gevonden wordt
+```
+
+Aandachtspunten:
+- **fish en bash:** in fish activeer je met `activate.fish`. Plak je elders een stuk bash met
+  `<<EOF` of `export`, typ dan eerst `bash`, plak het, en sluit af met `exit`.
+- **Laptop met twee GPU's** (AMD-iGPU + NVIDIA): PyTorch gebruikt automatisch de NVIDIA-kaart.
+- **Alleen een AMD-iGPU (bv. Radeon 780M)?** Dan train je in de praktijk op de processor:
+  installeer torch dan met `--index-url https://download.pytorch.org/whl/cpu` en reken op een
+  nacht of langer. Kies een klein model (`yolo26n.pt`) en `device=cpu`.
+
 ## 3. Labelen met Label Studio
 
 ```bash
