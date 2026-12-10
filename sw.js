@@ -1,9 +1,10 @@
-const CACHE_NAME = 'scouting-cache-v7';
+const CACHE_NAME = 'scouting-cache-v13';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './sync.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -29,6 +30,12 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
+  // API- en auth-verzoeken zijn dynamisch: altijd rechtstreeks naar de server.
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_/')) {
+    event.respondWith(fetch(event.request));
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then(cached => {
