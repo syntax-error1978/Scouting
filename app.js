@@ -129,15 +129,8 @@ function migrateDepartments(oldObj) {
 
 /* ---------- SYNC-integratie ---------- */
 
-const SYNC_ENABLED_KEY = 'scouting_sync_enabled';
-
 function syncHook() {
   return typeof syncIsLoggedIn === 'function' && syncIsLoggedIn();
-}
-
-// Bij opslaan: lokale cache bijwerken én naar server pushen indien ingelogd
-function saveData() {
-  localStorage.setItem(DATA_KEY, JSON.stringify(data));
 }
 
 let data = loadData();
@@ -805,6 +798,7 @@ function renderDeptManageList() {
       if (!dept || !newName) { input.value = dept ? dept.name : ''; return; }
       dept.name = newName;
       saveData();
+      if (syncHook()) syncSaveAfdeling(dept);
       populateAfdelingSelects();
       renderScoutenTab();
       toast('Afdeling hernoemd');
@@ -834,6 +828,7 @@ function renderDeptManageList() {
       if (!confirm(`Afdeling "${dept.name}" en alle bijbehorende tellingen verwijderen? Dit kan niet ongedaan gemaakt worden.`)) return;
       data.departments = data.departments.filter(d => d.id !== dept.id);
       saveData();
+      if (syncHook()) syncDeleteAfdeling(dept.id);
       renderDeptManageList();
       populateAfdelingSelects();
       renderScoutenTab();
@@ -858,6 +853,7 @@ function applyVakCount(dept, input) {
   }
   dept.vakCount = newCount;
   saveData();
+  if (syncHook()) syncSaveAfdeling(dept);
   renderVakSelect();
   renderScoutenTab();
   toast('Aantal vakken bijgewerkt');
@@ -879,6 +875,7 @@ function applyDupCount(dept, input) {
   }
   dept.duponcheliaCount = newCount;
   saveData();
+  if (syncHook()) syncSaveAfdeling(dept);
   renderDupSelect();
   renderScoutenTab();
   toast('Aantal vangbakken bijgewerkt');
@@ -891,6 +888,14 @@ function initDeptManagement() {
     const dept = makeDepartment(nextName);
     data.departments.push(dept);
     saveData();
+    if (syncHook()) {
+      syncSaveAfdeling(dept).then(r => {
+        if (r && r.record && r.record.id) {
+          dept.id = r.record.id;
+          saveData();
+        }
+      });
+    }
     renderDeptManageList();
     populateAfdelingSelects();
     currentAfdeling = dept.id;
@@ -907,15 +912,19 @@ function initDeptManagement() {
 function initSettingsModal() {
   const modal = document.getElementById('settingsModal');
   document.getElementById('copyrightYear').textContent = new Date().getFullYear();
+  const setModalOpen = open => {
+    modal.classList.toggle('hidden', !open);
+    document.body.classList.toggle('modal-open', open);
+  };
   document.getElementById('settingsBtn').addEventListener('click', () => {
     document.getElementById('defaultEmails').value = settings.defaultEmails;
     document.getElementById('cardMaxDays').value = settings.cardMaxDays;
     document.getElementById('pheromoneMaxDays').value = settings.pheromoneMaxDays;
     renderDeptManageList();
-    modal.classList.remove('hidden');
+    setModalOpen(true);
   });
-  document.getElementById('closeSettings').addEventListener('click', () => modal.classList.add('hidden'));
-  modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+  document.getElementById('closeSettings').addEventListener('click', () => setModalOpen(false));
+  modal.addEventListener('click', e => { if (e.target === modal) setModalOpen(false); });
 
   document.getElementById('saveSettings').addEventListener('click', () => {
     settings.defaultEmails = document.getElementById('defaultEmails').value.trim();
@@ -925,7 +934,7 @@ function initSettingsModal() {
     if (syncHook()) syncSaveSettings(settings);
     renderScoutenTab();
     toast('Instellingen opgeslagen');
-    modal.classList.add('hidden');
+    setModalOpen(false);
   });
 
   document.getElementById('btnExportBackup').addEventListener('click', () => {
@@ -1031,24 +1040,51 @@ function initLoginLayer() {
 
 async function doInitialSync() {
   const r = await syncNow();
-  if (r.ok) {
-    if (r.data.departments) {
+  if (!r.ok) {
+    if (r.reason === 'niet-ingelogd') {
+      pbLogout();
+      document.getElementById('loginOverlay').classList.remove('hidden');
+    } else {
+      toast('Geen verbinding — offline modus, tellingen worden later gesynchroniseerd');
+    }
+    return;
+  }
+
+  const hasLocalData = data.departments.some(d =>
+    Object.values(d.vakken).some(v => v.readings.length > 0)
+  );
+
+  // Server leeg maar lokaal wel data? -> lokale data eerst uploaden (bootstrap)
+  if (r.serverEmpty && hasLocalData) {
+    try {
+      await syncPushAllLocal(data, settings);
+      saveData();
+      toast('Lokale data naar de server geüpload');
+    } catch (e) {
+      // upload mislukt: lokale data behouden, volgende keer opnieuw
+      toast('Kon lokale data niet uploaden — wordt opnieuw geprobeerd');
+      return;
+    }
+    // na bootstrap: serverdata ophalen (bevat nu de geüploadde data met server-ids)
+    const r2 = await syncNow();
+    if (!r2.ok) return;
+    r.data = r2.data;
+  }
+
+  if (r.data.departments) {
+    // Alleen overschrijven als de server óf data heeft óf lokaal ook leeg is
+    if (r.data.departments.length > 0 || !hasLocalData) {
       data.departments = r.data.departments;
     }
-    if (r.data.settings) {
-      settings = { ...defaultSettings(), ...r.data.settings };
-      saveSettings();
-    }
-    saveData();
-    populateAfdelingSelects();
-    renderScoutenTab();
-    renderAnalyse();
-  } else if (r.reason === 'niet-ingelogd') {
-    pbLogout();
-    document.getElementById('loginOverlay').classList.remove('hidden');
-  } else {
-    toast('Geen verbinding — offline modus, tellingen worden later gesynchroniseerd');
   }
+  if (r.data.settings) {
+    settings = { ...defaultSettings(), ...r.data.settings };
+    saveSettings();
+  }
+  saveData();
+  populateAfdelingSelects();
+  renderScoutenTab();
+  renderAnalyse();
 }
 
 function syncStatusChanged(online) {

@@ -276,9 +276,25 @@ th { color: var(--muted); font-weight: 600; }
   background: var(--surface);
   border-radius: 16px 16px 0 0;
   padding: 1rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   width: 100%;
   max-height: 88vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+.modal-content::-webkit-scrollbar {
+  width: 8px;
+}
+.modal-content::-webkit-scrollbar-thumb {
+  background: var(--muted);
+  border-radius: 4px;
+}
+.modal-content::-webkit-scrollbar-track {
+  background: transparent;
 }
 .modal-header { display: flex; justify-content: space-between; align-items: center; }
 .settings-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; font-size: 0.9rem; }
@@ -320,4 +336,32 @@ th { color: var(--muted); font-weight: 600; }
 
 @media (max-width: 380px) {
   .selectors, .insect-grid, .totals-grid { grid-template-columns: 1fr; }
+}
+
+/* --- Modal scroll-lock: achterliggende pagina op slot zolang een modal open is --- */
+body.modal-open {
+  overflow: hidden;
+}
+/* Firefox/QWebEngine scrollen op <html>: daar ook op slot (via :has op de body-class) */
+html:has(body.modal-open) {
+  overflow: hidden;
+}
+body.modal-open .app-header,
+body.modal-open .tab-panel {
+  visibility: hidden;
+}
+
+/* --- Desktop: modal als gecentreerde kaart met eigen scrollbar --- */
+@media (min-width: 600px) {
+  .modal {
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+  }
+  .modal-content {
+    max-width: 560px;
+    max-height: min(85vh, 800px);
+    border-radius: 16px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+  }
 }

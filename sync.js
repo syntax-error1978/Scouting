@@ -119,9 +119,13 @@ async function processQueue() {
   const failed = [];
   for (const op of syncQueue) {
     try {
-      await pbFetch(op.path, { method: op.method, body: JSON.stringify(op.body) });
+      await pbFetch(op.path, { method: op.method, body: op.body ? JSON.stringify(op.body) : undefined });
     } catch (e) {
-      failed.push(op); // blijft in de wachtrij staan
+      // Definitief geweigerd door de server -> laten vallen:
+      // - DELETE van iets dat niet (meer) bestaat of niet van jou is (404/403)
+      // - Validatiefouten (400): opnieuw proberen helpt niet
+      if (e.status === 404 || e.status === 403 || e.status === 400) continue;
+      failed.push(op); // netwerkfout etc.: blijft in de wachtrij staan
     }
   }
   syncQueue = failed;
@@ -237,7 +241,8 @@ function syncUpsertTelling(afdelingId, vak, reading, isNew = true) {
     wolluis: reading.wolluis,
     witteVlieg: reading.witteVlieg,
     notitie: reading.notitie || '',
-    gebruiker: (syncCurrentUser() || {}).email || ''
+    gebruiker: (syncCurrentUser() || {}).email || '',
+    owner: syncOwnerId()
   };
   const path = isNew
     ? '/collections/vak_tellingen/records'
@@ -256,7 +261,8 @@ function syncSaveBakTelling(afdelingId, bak, telling) {
     bak: Number(bak),
     datum: telling.date,
     aantal: telling.aantal,
-    gebruiker: (syncCurrentUser() || {}).email || ''
+    gebruiker: (syncCurrentUser() || {}).email || '',
+    owner: syncOwnerId()
   });
 }
 
@@ -272,12 +278,12 @@ function syncSaveKaart(afdelingId, vak, side, sideStartDate) {
         });
       }
       return tryOnline('/collections/vak_kaarten/records', 'POST', {
-        afdeling: afdelingId, vak: Number(vak), side, sideStartDate
+        afdeling: afdelingId, vak: Number(vak), side, sideStartDate, owner: syncOwnerId()
       });
     } catch {
       // offline of filterweigering: in de wachtrij zetten als nieuwe kaart
       return tryOnline('/collections/vak_kaarten/records', 'POST', {
-        afdeling: afdelingId, vak: Number(vak), side, sideStartDate
+        afdeling: afdelingId, vak: Number(vak), side, sideStartDate, owner: syncOwnerId()
       });
     }
   })();
@@ -294,11 +300,11 @@ function syncSavePheromoon(afdelingId, bak, startDate) {
         });
       }
       return tryOnline('/collections/vangbakken/records', 'POST', {
-        afdeling: afdelingId, bak: Number(bak), pheromoneStartDate: startDate
+        afdeling: afdelingId, bak: Number(bak), pheromoneStartDate: startDate, owner: syncOwnerId()
       });
     } catch {
       return tryOnline('/collections/vangbakken/records', 'POST', {
-        afdeling: afdelingId, bak: Number(bak), pheromoneStartDate: startDate
+        afdeling: afdelingId, bak: Number(bak), pheromoneStartDate: startDate, owner: syncOwnerId()
       });
     }
   })();
@@ -312,7 +318,7 @@ function syncSaveAfdeling(dept) {
     });
   }
   return tryOnline('/collections/afdelingen/records', 'POST', {
-    naam: dept.name, vakCount: dept.vakCount, duponcheliaCount: dept.duponcheliaCount
+    naam: dept.name, vakCount: dept.vakCount, duponcheliaCount: dept.duponcheliaCount, owner: syncOwnerId()
   });
 }
 
@@ -329,9 +335,9 @@ function syncSaveSettings(s) {
       if (d.items && d.items.length) {
         return tryOnline(`/collections/instellingen/records/${d.items[0].id}`, 'PATCH', s);
       }
-      return tryOnline('/collections/instellingen/records', 'POST', s);
+      return tryOnline('/collections/instellingen/records', 'POST', { ...s, owner: syncOwnerId() });
     } catch {
-      return tryOnline('/collections/instellingen/records', 'POST', s);
+      return tryOnline('/collections/instellingen/records', 'POST', { ...s, owner: syncOwnerId() });
     }
   })();
 }
@@ -348,7 +354,61 @@ async function tryOnline(path, method, body) {
   }
 }
 
+/* ---------- Bootstrap-upload: lokale data naar lege server-pushen ---------- */
+
+async function syncPushAllLocal(localData, localSettings) {
+  const me = syncOwnerId();
+  if (!me) return false;
+  const idMap = {};
+
+  for (const dep of localData.departments) {
+    const body = { naam: dep.name, vakCount: dep.vakCount, duponcheliaCount: dep.duponcheliaCount, owner: me };
+    const res = await pbFetch('/collections/afdelingen/records', { method: 'POST', body: JSON.stringify(body) });
+    const rec = await res.json();
+    idMap[dep.id] = rec.id;
+
+    for (const [num, vak] of Object.entries(dep.vakken)) {
+      await pbFetch('/collections/vak_kaarten/records', { method: 'POST', body: JSON.stringify({
+        afdeling: rec.id, vak: Number(num), side: vak.card.side, sideStartDate: vak.card.sideStartDate, owner: me
+      }) });
+      for (const r of vak.readings) {
+        await pbFetch('/collections/vak_tellingen/records', { method: 'POST', body: JSON.stringify({
+          afdeling: rec.id, vak: Number(num), datum: r.date, kant: r.side, trips: r.trips,
+          luis: r.luis, wolluis: r.wolluis, witteVlieg: r.witteVlieg, notitie: r.notitie || '',
+          gebruiker: (syncCurrentUser() || {}).email || '', owner: me
+        }) });
+      }
+    }
+    for (const [num, trap] of Object.entries(dep.duponchelia)) {
+      await pbFetch('/collections/vangbakken/records', { method: 'POST', body: JSON.stringify({
+        afdeling: rec.id, bak: Number(num), pheromoneStartDate: trap.pheromoneStartDate, owner: me
+      }) });
+      for (const r of trap.readings) {
+        await pbFetch('/collections/bak_tellingen/records', { method: 'POST', body: JSON.stringify({
+          afdeling: rec.id, bak: Number(num), datum: r.date, aantal: r.aantal,
+          gebruiker: (syncCurrentUser() || {}).email || '', owner: me
+        }) });
+      }
+    }
+  }
+
+  if (localSettings) {
+    await pbFetch('/collections/instellingen/records', { method: 'POST', body: JSON.stringify({
+      cardMaxDays: localSettings.cardMaxDays, pheromoneMaxDays: localSettings.pheromoneMaxDays,
+      defaultEmails: localSettings.defaultEmails || '', owner: me
+    }) });
+  }
+
+  // lokale ids omzetten naar server-ids zodat vervolg-sync klopt
+  localData.departments.forEach(dep => {
+    dep.id = idMap[dep.id] || dep.id;
+  });
+  return true;
+}
+
 /* ---------- Volledige sync-cyclus ---------- */
+
+
 
 async function syncNow(options = {}) {
   if (!syncIsLoggedIn()) return { ok: false, reason: 'niet-ingelogd' };
@@ -357,7 +417,8 @@ async function syncNow(options = {}) {
     const pulled = await syncPullAll();
     localStorage.setItem(SYNC_FLAG_KEY, JSON.stringify({ syncedWithBackend: true }));
     localStorage.setItem(SYNC_LAST_SYNC_KEY, new Date().toISOString());
-    return { ok: true, data: pulled, queueLength: pushed };
+    const serverEmpty = pulled.departments.length === 0;
+    return { ok: true, data: pulled, queueLength: pushed, serverEmpty };
   } catch (e) {
     return { ok: false, reason: e.message, queueLength: pushed };
   }
