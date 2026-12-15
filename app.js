@@ -647,6 +647,185 @@ function renderDupChart(rows) {
   svg.innerHTML = `<g style="color:var(--muted)">${bars}</g>`;
 }
 
+/* ---------- Jaaroverzicht: rij = vak, kolom = week ---------- */
+
+// Ondergrens per kleurstap, in aantal gevonden insecten per week. Vast, zodat
+// afdelingen en jaren onderling te vergelijken zijn.
+const YEAR_STEPS = [0, 1, 4, 9, 16];
+const YEAR_ALPHA = ['', '40', '80', 'bf', 'ff'];
+const YEAR_PESTS = [
+  { key: 'alles', label: 'Alles', color: '#c0392b' },
+  ...INSECTS,
+  { key: 'duponchelia', label: 'Duponchelia', color: '#b5562a' }
+];
+const MONTHS = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+
+let yearPest = 'alles';
+let yearSelected = null; // { dep, num, week }
+
+// ISO-week: week 1 bevat de eerste donderdag, dus 29 december kan week 1 van
+// het volgende jaar zijn.
+function isoWeek(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const year = d.getUTCFullYear();
+  return { year, week: Math.ceil(((d - Date.UTC(year, 0, 1)) / 86400000 + 1) / 7) };
+}
+
+function weeksInYear(year) {
+  return isoWeek(`${year}-12-28`).week;
+}
+
+// Maand waarin de donderdag van deze week valt.
+function monthOfWeek(year, week) {
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const thursday = 4 + 4 - (jan4.getUTCDay() || 7) + (week - 1) * 7;
+  return new Date(Date.UTC(year, 0, thursday)).getUTCMonth();
+}
+
+function yearRows(dept) {
+  return Object.entries(yearPest === 'duponchelia' ? dept.duponchelia : dept.vakken)
+    .sort((a, b) => a[0] - b[0]);
+}
+
+function yearValue(reading) {
+  if (yearPest === 'duponchelia') return reading.aantal;
+  if (yearPest === 'alles') return INSECTS.reduce((s, i) => s + reading[i.key], 0);
+  return reading[yearPest];
+}
+
+function yearLevel(total) {
+  return YEAR_STEPS.filter(min => total >= min).length - 1;
+}
+
+function yearColor(level) {
+  const pest = YEAR_PESTS.find(p => p.key === yearPest);
+  return level === 0 ? 'var(--border)' : pest.color + YEAR_ALPHA[level];
+}
+
+function renderYearSelect() {
+  const sel = document.getElementById('yearSelect');
+  const current = isoWeek(todayStr()).year;
+  const years = new Set([current]);
+  data.departments.forEach(d => [...Object.values(d.vakken), ...Object.values(d.duponchelia)]
+    .forEach(p => p.readings.forEach(r => { if (r.date) years.add(isoWeek(r.date).year); })));
+  const wanted = Number(sel.value) || current;
+  sel.innerHTML = [...years].sort((a, b) => b - a).map(y => `<option value="${y}">${y}</option>`).join('');
+  sel.value = years.has(wanted) ? wanted : current;
+  return Number(sel.value);
+}
+
+function renderYearMaps() {
+  const year = renderYearSelect();
+  const weeks = weeksInYear(year);
+  const now = isoWeek(todayStr());
+  const rowName = yearPest === 'duponchelia' ? 'Bak' : 'Vak';
+  const el = document.getElementById('yearMaps');
+  // Verversen mag de schuifstand niet verspringen.
+  const scroll = {};
+  el.querySelectorAll('.year-scroll[data-placed]').forEach(s => { scroll[s.dataset.dep] = s.scrollLeft; });
+
+  document.getElementById('yearPests').innerHTML = YEAR_PESTS.map(p =>
+    `<button type="button" data-pest="${p.key}" aria-pressed="${p.key === yearPest}"><span class="year-dot" style="background:${p.color}"></span>${p.label}</button>`).join('');
+
+  const months = [];
+  for (let w = 1; w <= weeks; w++) {
+    const m = monthOfWeek(year, w);
+    if (months.length && months[months.length - 1].m === m) months[months.length - 1].n++;
+    else months.push({ m, n: 1 });
+  }
+  const monthHtml = months.map(x => `<span class="year-month" style="grid-column:span ${x.n}">${MONTHS[x.m]}</span>`).join('');
+
+  const depts = getSelectedDepartments().map(getDept).filter(Boolean);
+  el.innerHTML = depts.map(dept => {
+    const rows = yearRows(dept);
+    if (!rows.length) return `<h3>Afdeling ${escapeHtml(dept.name)}</h3><p class="muted">Geen vangbakken in deze afdeling.</p>`;
+    const body = rows.map(([num, row]) => {
+      const perWeek = {};
+      row.readings.forEach(r => {
+        const iw = r.date ? isoWeek(r.date) : {};
+        if (iw.year === year) perWeek[iw.week] = (perWeek[iw.week] || 0) + yearValue(r);
+      });
+      let cells = '';
+      for (let w = 1; w <= weeks; w++) {
+        const total = perWeek[w];
+        const future = year > now.year || (year === now.year && w > now.week);
+        const label = `${rowName} ${num}, week ${w}: ${total === undefined ? (future ? 'nog niet geweest' : 'niet geteld') : total}`;
+        const cls = total === undefined ? (future ? ' future' : ' none') : '';
+        const picked = yearSelected && yearSelected.dep === dept.id && yearSelected.num === num && yearSelected.week === w;
+        cells += `<button type="button" class="year-cell${cls}${picked ? ' picked' : ''}" data-num="${num}" data-week="${w}" title="${label}" aria-label="${label}"${total === undefined ? '' : ` style="background:${yearColor(yearLevel(total))}"`}></button>`;
+      }
+      return `<span class="year-row">${rowName} ${num}</span>${cells}`;
+    }).join('');
+    return `<h3>Afdeling ${escapeHtml(dept.name)}</h3>
+      <div class="year-scroll" data-dep="${dept.id}"><div class="year-grid" style="grid-template-columns:auto repeat(${weeks}, minmax(16px, 1fr))"><span class="year-row"></span>${monthHtml}${body}</div></div>`;
+  }).join('') || '<p class="muted">Nog geen afdelingen.</p>';
+
+  el.querySelectorAll('.year-scroll').forEach(s => {
+    if (!s.clientWidth) return; // tabblad nog niet zichtbaar
+    const kept = scroll[s.dataset.dep];
+    // Eerste keer: de huidige week rechts in beeld.
+    const week = year === now.year ? now.week : 1;
+    const cell = s.querySelector(`[data-week="${week}"]`);
+    s.scrollLeft = kept !== undefined ? kept : cell.offsetLeft + cell.offsetWidth * 2 - s.clientWidth;
+    s.dataset.placed = '1';
+  });
+
+  const ranges = YEAR_STEPS.map((min, i) => {
+    const next = YEAR_STEPS[i + 1];
+    return next === undefined ? `${min}+` : next - 1 === min ? `${min}` : `${min}–${next - 1}`;
+  });
+  document.getElementById('yearLegend').innerHTML =
+    '<span><i class="none"></i>niet geteld</span>' +
+    ranges.map((t, i) => `<span><i style="background:${yearColor(i)}"></i>${t}</span>`).join('');
+  renderYearDetail(year, rowName);
+}
+
+function renderYearDetail(year, rowName) {
+  const el = document.getElementById('yearDetail');
+  const s = yearSelected;
+  const dept = s && getDept(s.dep);
+  const row = dept && yearRows(dept).find(([num]) => num === s.num);
+  if (!row || !getSelectedDepartments().includes(s.dep)) {
+    el.textContent = 'Tik op een vakje voor de telling van die week.';
+    return;
+  }
+  const found = row[1].readings
+    .filter(r => r.date && isoWeek(r.date).year === year && isoWeek(r.date).week === s.week)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const lines = found.map(r => {
+    const counts = yearPest === 'duponchelia' ? `${r.aantal} gevonden`
+      : INSECTS.map(i => `${i.label.toLowerCase()} ${r[i.key]}`).join(', ');
+    return `<div>${fmtDate(r.date)}: ${counts}${r.notitie ? ' · ' + escapeHtml(r.notitie) : ''}</div>`;
+  });
+  el.innerHTML = `<strong>Afdeling ${escapeHtml(dept.name)}, ${rowName.toLowerCase()} ${s.num}, week ${s.week}</strong>${lines.join('') || '<div>Niet geteld</div>'}`;
+}
+
+function initYearMaps() {
+  document.getElementById('yearSelect').addEventListener('change', () => {
+    yearSelected = null;
+    document.getElementById('yearMaps').innerHTML = '';
+    renderYearMaps();
+  });
+  document.getElementById('yearPests').addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    // Een vak en een vangbak met hetzelfde nummer zijn niet hetzelfde.
+    if ((btn.dataset.pest === 'duponchelia') !== (yearPest === 'duponchelia')) yearSelected = null;
+    yearPest = btn.dataset.pest;
+    renderYearMaps();
+    document.querySelector(`#yearPests [data-pest="${yearPest}"]`).focus();
+  });
+  document.getElementById('yearMaps').addEventListener('click', e => {
+    const cell = e.target.closest('.year-cell');
+    if (!cell) return;
+    document.querySelectorAll('.year-cell.picked').forEach(c => c.classList.remove('picked'));
+    cell.classList.add('picked');
+    yearSelected = { dep: cell.closest('.year-scroll').dataset.dep, num: cell.dataset.num, week: Number(cell.dataset.week) };
+    renderYearDetail(Number(document.getElementById('yearSelect').value), yearPest === 'duponchelia' ? 'Bak' : 'Vak');
+  });
+}
+
 function renderAnalyse() {
   const deps = getSelectedDepartments();
   const cutoff = getPeriodCutoff();
@@ -654,6 +833,7 @@ function renderAnalyse() {
   renderTotals(rows);
   renderAttention(deps);
   renderVakTableAndChart(rows);
+  renderYearMaps();
   renderDuponcheliaAnalyse(deps, cutoff);
 }
 
@@ -1210,6 +1390,7 @@ function init() {
   initCardActions();
   initTellingForm();
   initAnalyseSelectors();
+  initYearMaps();
   initShareButtons();
   initDeptManagement();
   initSettingsModal();
