@@ -26,7 +26,8 @@ De app draait op een eigen server met een centrale database. Zie
   van de telefoon (WhatsApp, Mail, etc.), met een e-mail-fallback als delen niet beschikbaar is.
 - **Inloggen en synchroniseren**: je logt in met een account. Tellingen staan op de telefoon én in
   de centrale database. Zonder internet kun je door blijven werken; de app verstuurt de
-  wijzigingen later. Elk account ziet alleen zijn eigen gegevens.
+  wijzigingen later. Collega's op dezelfde locatie delen hun tellingen; andere locaties zijn
+  afgeschermd.
 
 ## Installeren op je telefoon (als app-icoon, werkt ook offline)
 

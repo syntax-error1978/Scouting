@@ -102,12 +102,15 @@ kan alles "van binnen" lijken en moet deze afscherming anders.
 
 Open `https://<jouw adres>/_/` vanaf het eigen netwerk:
 
-1. Maak bij `users` een account per gebruiker.
-2. Controleer dat de **Create rule** van `users` op slot staat ("Superusers only"). De bestanden in
+1. Maak bij `locaties` een regel per locatie. (Neem je bestaande gegevens mee, dan staan ze er al.)
+2. Maak bij `users` een account per gebruiker en kies bij **locatie** waar die persoon werkt.
+3. Controleer dat de **Create rule** van `users` op slot staat ("Superusers only"). De bestanden in
    `pb_migrations` regelen dit al, zodat niet iedereen zelf een account kan aanmaken.
 
-Elk account ziet alleen zijn eigen afdelingen en tellingen. Moeten collega's gegevens delen, dan
-moeten eerst de toegangsregels worden aangepast, of zij gebruiken samen één account.
+Iedereen op dezelfde locatie ziet en bewerkt dezelfde afdelingen en tellingen. Andere locaties zijn
+afgeschermd door de server. Een account zonder locatie kan de app niet gebruiken. Alleen een
+beheerder kan de locatie van een account wijzigen. Een login blijft 30 dagen geldig en wordt bij
+elk gebruik verlengd.
 
 ## 8. Back-up
 
@@ -135,6 +138,7 @@ sleutel en zet een sleutel nooit in Git. De database wordt door dit script niet 
 
 - [ ] App opent en inloggen lukt
 - [ ] Een testtelling staat na verversen nog in de app
+- [ ] Een collega op dezelfde locatie ziet die telling, iemand van een andere locatie niet
 - [ ] `/_/` geeft van buiten een 404
 - [ ] `/.git/config` geeft een 404
 - [ ] Zelf een account aanmaken van buiten lukt niet meer
