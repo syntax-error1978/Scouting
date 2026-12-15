@@ -1,0 +1,7 @@
+# Nooit gegevens, accounts of sleutels in Git
+pb_data/
+*.db
+*.db-shm
+*.db-wal
+*.env
+*_deploy_key*
