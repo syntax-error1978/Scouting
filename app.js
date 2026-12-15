@@ -47,7 +47,7 @@ function daysSince(dateStr) {
 }
 
 function genId() {
-  return (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+  return syncNewId();
 }
 
 function fmtDate(d) {
@@ -133,7 +133,8 @@ function syncHook() {
   return typeof syncIsLoggedIn === 'function' && syncIsLoggedIn();
 }
 
-let data = loadData();
+let data = syncUpgradeLocal(loadData());
+saveData();
 let settings = loadSettings();
 
 function loadData() {
@@ -230,6 +231,9 @@ function initSelectors() {
     currentDup = e.target.value;
     renderDuponchelia();
   });
+
+  // Een keuzelijst houdt anders de focus vast, en dan ververst het scherm niet.
+  document.querySelectorAll('select').forEach(s => s.addEventListener('change', () => s.blur()));
 
   populateAfdelingSelects();
   document.getElementById('tellingDatum').value = todayStr();
@@ -359,15 +363,14 @@ function initTellingForm() {
       luis: Number(document.getElementById('inputLuis').value) || 0,
       wolluis: Number(document.getElementById('inputWolluis').value) || 0,
       witteVlieg: Number(document.getElementById('inputWitteVlieg').value) || 0,
-      notitie: document.getElementById('inputNotitie').value.trim()
+      notitie: document.getElementById('inputNotitie').value.trim(),
+      door: (syncCurrentUser() || {}).email || ''
     };
     vak.readings.push(reading);
     saveData();
-    if (syncHook()) {
-      const res = syncUpsertTelling(currentAfdeling, currentVak, reading, true);
-      if (res && res.queued) toast('Opgeslagen — wordt later gesynchroniseerd');
-    }
+    if (syncHook()) syncSaveTelling(currentAfdeling, currentVak, reading);
     renderVakHistorie();
+    if (document.activeElement) document.activeElement.blur();
     document.getElementById('tellingForm').reset();
     document.getElementById('tellingDatum').value = todayStr();
     toast('Telling opgeslagen');
@@ -386,7 +389,7 @@ function renderVakHistorie() {
   el.innerHTML = list.map(r => `
     <div class="hist-item">
       <div>
-        <div><strong>${fmtDate(r.date)}</strong> · kant ${r.side}</div>
+        <div><strong>${fmtDate(r.date)}</strong> · kant ${r.side}${r.door ? ' · door ' + escapeHtml(r.door.split('@')[0]) : ''}</div>
         <div class="meta">${bugIcon('trips')}${r.trips} · ${bugIcon('luis')}${r.luis} · ${bugIcon('wolluis')}${r.wolluis} · ${bugIcon('witteVlieg')}${r.witteVlieg}${r.notitie ? ' · ' + escapeHtml(r.notitie) : ''}</div>
       </div>
       <button class="del-btn" data-id="${r.id}" aria-label="Verwijderen">🗑️</button>
@@ -448,10 +451,7 @@ function renderDuponchelia() {
     const newReading = { id: genId(), date, aantal };
     trap2.readings.push(newReading);
     saveData();
-    if (syncHook()) {
-      const res = syncSaveBakTelling(currentAfdeling, num, newReading);
-      if (res && res.queued) toast('Opgeslagen — wordt later gesynchroniseerd');
-    }
+    if (syncHook()) syncSaveBakTelling(currentAfdeling, num, newReading);
     renderDuponchelia();
     toast(`Telling vangbak ${num} opgeslagen`);
   });
@@ -888,14 +888,7 @@ function initDeptManagement() {
     const dept = makeDepartment(nextName);
     data.departments.push(dept);
     saveData();
-    if (syncHook()) {
-      syncSaveAfdeling(dept).then(r => {
-        if (r && r.record && r.record.id) {
-          dept.id = r.record.id;
-          saveData();
-        }
-      });
-    }
+    if (syncHook()) syncAddAfdeling(dept);
     renderDeptManageList();
     populateAfdelingSelects();
     currentAfdeling = dept.id;
@@ -921,6 +914,8 @@ function initSettingsModal() {
     document.getElementById('cardMaxDays').value = settings.cardMaxDays;
     document.getElementById('pheromoneMaxDays').value = settings.pheromoneMaxDays;
     renderDeptManageList();
+    const me = syncCurrentUser() || {};
+    document.getElementById('accountInfo').textContent = `Ingelogd als ${me.email || '?'} — locatie: ${me.locatieNaam || 'onbekend'}`;
     setModalOpen(true);
   });
   document.getElementById('closeSettings').addEventListener('click', () => setModalOpen(false));
@@ -938,7 +933,12 @@ function initSettingsModal() {
   });
 
   document.getElementById('btnExportBackup').addEventListener('click', () => {
-    const payload = JSON.stringify({ data, settings }, null, 2);
+    const payload = JSON.stringify({
+      data, settings,
+      nietVerstuurd: loadQueue(),
+      geweigerd: syncReadJson(SYNC_REJECTED_KEY, []),
+      lokaalVoorSync: syncReadJson(LOCAL_COPY_KEY, null)
+    }, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -962,11 +962,12 @@ function initSettingsModal() {
       try {
         const parsed = JSON.parse(reader.result);
         if (!parsed.data || !parsed.data.departments) throw new Error('Ongeldig back-up bestand');
-        if (!confirm('Huidige data overschrijven met deze back-up?')) return;
+        if (!confirm('Gegevens op deze telefoon vervangen door deze back-up? De back-up wordt niet naar de server gestuurd: bij de volgende synchronisatie zie je weer de gegevens van de server.')) return;
         data = parsed.data;
         if (data.departments && !Array.isArray(data.departments)) {
           data.departments = migrateDepartments(data.departments);
         }
+        syncUpgradeLocal(data);
         settings = { ...defaultSettings(), ...(parsed.settings || {}) };
         saveData();
         saveSettings();
@@ -985,14 +986,15 @@ function initSettingsModal() {
   });
 
   document.getElementById('btnResetData').addEventListener('click', () => {
-    if (!confirm('Weet je zeker dat je ALLE data wilt wissen? Dit kan niet ongedaan gemaakt worden. Maak eerst een back-up.')) return;
+    if (!confirm('Gegevens op deze telefoon wissen? De gegevens op de server blijven staan en worden daarna opnieuw opgehaald.')) return;
     data = defaultData();
     saveData();
     populateAfdelingSelects();
     renderDeptManageList();
     renderScoutenTab();
     renderAnalyse();
-    toast('Alle data gewist');
+    toast('Telefoon gewist — gegevens worden opnieuw opgehaald');
+    syncRequest();
     document.getElementById('settingsModal').classList.add('hidden');
   });
 
@@ -1010,87 +1012,169 @@ function initSettingsModal() {
 
 /* ---------- Login & sync ---------- */
 
-function initLoginLayer() {
-  const overlay = document.getElementById('loginOverlay');
-  const form = document.getElementById('loginForm');
+const LOCAL_COPY_KEY = 'scouting_lokaal_voor_sync_v1';
+let syncState = 'bezig';
+let syncRunning = false;
+let syncAgain = false;
+let syncTimer = null;
 
-  // Al-in-ingedlogd? Overlay verbergen en syncen
-  if (syncIsLoggedIn()) {
-    overlay.classList.add('hidden');
-    doInitialSync();
-  } else {
-    overlay.classList.remove('hidden');
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const email = document.getElementById('loginEmail').value.trim();
-      const password = document.getElementById('loginPassword').value;
-      const errEl = document.getElementById('loginError');
-      errEl.textContent = '';
-      try {
-        await pbLogin(email, password);
-        overlay.classList.add('hidden');
-        await doInitialSync();
-        toast('Ingelogd — data gesynchroniseerd');
-      } catch (err) {
-        errEl.textContent = err.message;
-      }
-    });
-  }
+function showLogin(message = '') {
+  document.getElementById('loginError').textContent = message;
+  document.getElementById('loginOverlay').classList.remove('hidden');
+  document.getElementById('settingsModal').classList.add('hidden');
+  document.body.classList.remove('modal-open');
 }
 
-async function doInitialSync() {
-  const r = await syncNow();
+function initLoginLayer() {
+  document.getElementById('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    const errEl = document.getElementById('loginError');
+    errEl.textContent = '';
+    btn.disabled = true;
+    try {
+      await pbLogin(document.getElementById('loginEmail').value.trim(), document.getElementById('loginPassword').value);
+      document.getElementById('loginPassword').value = '';
+      // Gegevens van een andere locatie meteen weghalen, nog vóór het ophalen.
+      const dataLocatie = localStorage.getItem(SYNC_LOCATIE_KEY);
+      if (dataLocatie && dataLocatie !== syncCurrentUser().locatie) {
+        data.departments = [];
+        saveData();
+        populateAfdelingSelects();
+        renderScoutenTab();
+        renderAnalyse();
+      }
+      document.getElementById('loginOverlay').classList.add('hidden');
+      await runSync(true);
+    } catch (err) {
+      errEl.textContent = err.message;
+    }
+    btn.disabled = false;
+  });
+
+  document.getElementById('btnLogout').addEventListener('click', () => {
+    const n = syncPendingCount();
+    if (n && !confirm(`Er ${n === 1 ? 'wacht nog 1 wijziging' : `wachten nog ${n} wijzigingen`} op verzending. Die blijven op deze telefoon staan tot je weer inlogt. Toch uitloggen?`)) return;
+    pbLogout();
+    syncState = 'login';
+    syncStatusChanged();
+    showLogin();
+  });
+
+  if (syncIsLoggedIn()) {
+    document.getElementById('loginOverlay').classList.add('hidden');
+    runSync(true);
+  } else {
+    syncState = 'login';
+    showLogin();
+  }
+
+  window.addEventListener('online', () => runSync());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) runSync(); });
+  // Wijzigingen van collega's ophalen en wachtende tellingen opnieuw proberen.
+  setInterval(() => { if (!document.hidden) runSync(); }, 120000);
+  syncStatusChanged();
+}
+
+// Kort wachten, zodat meerdere wijzigingen achter elkaar samen gaan.
+function syncRequest() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => runSync(), 500);
+}
+
+// Niet verversen terwijl iemand iets invult.
+function userIsEditing() {
+  const el = document.activeElement;
+  if (el && ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) return true;
+  if (!document.getElementById('settingsModal').classList.contains('hidden')) return true;
+  const dup = document.querySelector('#duponcheliaList input[type="number"]');
+  return !!dup && dup.value !== '0';
+}
+
+async function runSync(force = false) {
+  if (!syncIsLoggedIn()) return;
+  if (syncRunning) { syncAgain = true; return; }
+  syncRunning = true;
+  try {
+    const r = await syncNow();
+    if (syncIsLoggedIn()) applySync(r, force);
+  } finally {
+    syncRunning = false;
+    syncStatusChanged();
+  }
+  if (syncAgain) { syncAgain = false; syncRequest(); }
+}
+
+function applySync(r, force) {
   if (!r.ok) {
-    if (r.reason === 'niet-ingelogd') {
+    syncState = r.reason === 'wachtrij' ? 'offline' : r.reason;
+    if (r.reason === 'verlopen') {
       pbLogout();
-      document.getElementById('loginOverlay').classList.remove('hidden');
-    } else {
-      toast('Geen verbinding — offline modus, tellingen worden later gesynchroniseerd');
+      syncState = 'login';
+      showLogin('Je login is verlopen. Log opnieuw in; je tellingen zijn bewaard en worden daarna verstuurd.');
+    } else if (r.reason === 'geen-locatie') {
+      pbLogout();
+      syncState = 'login';
+      showLogin('Je account is nog niet aan een locatie gekoppeld. Vraag dit aan de beheerder.');
     }
     return;
   }
+  syncState = 'ok';
 
+  const me = syncCurrentUser();
+  const dataLocatie = localStorage.getItem(SYNC_LOCATIE_KEY);
+  const eerderGesynct = dataLocatie || localStorage.getItem(SYNC_FLAG_KEY);
   const hasLocalData = data.departments.some(d =>
-    Object.values(d.vakken).some(v => v.readings.length > 0)
-  );
+    Object.values(d.vakken).some(v => v.readings.length > 0) ||
+    Object.values(d.duponchelia).some(b => b.readings.length > 0));
 
-  // Server leeg maar lokaal wel data? -> lokale data eerst uploaden (bootstrap)
-  if (r.serverEmpty && hasLocalData) {
-    try {
-      await syncPushAllLocal(data, settings);
-      saveData();
-      toast('Lokale data naar de server geüpload');
-    } catch (e) {
-      // upload mislukt: lokale data behouden, volgende keer opnieuw
-      toast('Kon lokale data niet uploaden — wordt opnieuw geprobeerd');
+  // Telefoon die nog nooit met de server heeft gewerkt, maar wel tellingen heeft
+  if (!eerderGesynct && hasLocalData) {
+    if (r.serverEmpty && confirm(`Op deze telefoon staan tellingen die nog niet op de server staan. Horen deze bij locatie ${me.locatieNaam}? Kies OK om ze te versturen en te delen met je collega's.`)) {
+      markSynced(me);
+      syncQueueAllLocal(data, settings);
       return;
     }
-    // na bootstrap: serverdata ophalen (bevat nu de geüploadde data met server-ids)
-    const r2 = await syncNow();
-    if (!r2.ok) return;
-    r.data = r2.data;
+    localStorage.setItem(LOCAL_COPY_KEY, JSON.stringify({ data, settings }));
+    alert('De tellingen die alleen op deze telefoon stonden zijn apart bewaard. Ze zitten in het bestand dat je maakt met Instellingen → Back-up exporteren.');
+    force = true;
   }
 
-  if (r.data.departments) {
-    // Alleen overschrijven als de server óf data heeft óf lokaal ook leeg is
-    if (r.data.departments.length > 0 || !hasLocalData) {
-      data.departments = r.data.departments;
-    }
-  }
-  if (r.data.settings) {
-    settings = { ...defaultSettings(), ...r.data.settings };
+  // Er is tijdens het ophalen iets ingevoerd: eerst versturen, dan opnieuw ophalen.
+  if (loadQueue().some(op => syncOpIsMine(op, me))) return;
+  const andereLocatie = dataLocatie !== me.locatie;
+  if (!force && !andereLocatie && userIsEditing()) return;
+
+  data.departments = r.data.departments;
+  if (r.data.settings || andereLocatie) {
+    settings = { ...defaultSettings(), ...(r.data.settings || {}) };
     saveSettings();
   }
   saveData();
+  markSynced(me);
   populateAfdelingSelects();
   renderScoutenTab();
   renderAnalyse();
 }
 
-function syncStatusChanged(online) {
+function markSynced(me) {
+  localStorage.setItem(SYNC_LOCATIE_KEY, me.locatie);
+  localStorage.setItem(SYNC_FLAG_KEY, JSON.stringify({ syncedWithBackend: true }));
+  localStorage.setItem(SYNC_LAST_SYNC_KEY, new Date().toISOString());
+}
+
+function syncStatusChanged() {
   const el = document.getElementById('syncIndicator');
   if (!el) return;
-  el.textContent = online ? '🟢 Online — gesynchroniseerd' : '🔴 Offline — wordt later gesynchroniseerd';
+  const n = syncPendingCount();
+  const geweigerd = syncRejectedCount();
+  const wacht = n ? ` — ${n} wacht${n === 1 ? '' : 'en'} op verzending` : '';
+  if (syncState === 'login') el.textContent = '🔒 Niet ingelogd' + wacht;
+  else if (syncState === 'offline') el.textContent = '🔴 Geen verbinding' + wacht;
+  else if (n) el.textContent = `⏳ ${n} wacht${n === 1 ? '' : 'en'} op verzending`;
+  else if (geweigerd) el.textContent = `⚠️ ${geweigerd} niet verwerkt — maak een back-up`;
+  else if (syncState === 'ok') el.textContent = `🟢 ${(syncCurrentUser() || {}).locatieNaam || 'Gesynchroniseerd'}`;
+  else el.textContent = '…';
 }
 
 /* ---------- Service worker ---------- */
@@ -1105,7 +1189,8 @@ function initServiceWorker() {
       // Zodra een nieuwe service worker de pagina overneemt (na een update),
       // eenmalig herladen zodat de nieuwe versie direct zichtbaar is —
       // anders blijft een al geopende/geinstalleerde PWA de oude cache tonen.
-      let reloaded = false;
+      // Niet bij het allereerste bezoek: dan is er nog geen oude versie.
+      let reloaded = !navigator.serviceWorker.controller;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (reloaded) return;
         reloaded = true;

@@ -2,7 +2,8 @@
 
 Plaagscouting-app voor op de telefoon, voor gebruik tijdens het scouten van plaaginsecten in de kwekerij.
 
-**Live app: https://syntax-error1978.github.io/Scouting/**
+De app draait op een eigen server met een centrale database. Zie
+[server/INSTALLATIE.md](server/INSTALLATIE.md) om hem op een (nieuwe) server te zetten.
 
 ## Wat kan de app?
 
@@ -23,14 +24,16 @@ Plaagscouting-app voor op de telefoon, voor gebruik tijdens het scouten van plaa
   e-mail/CSV-export, niet los op het scherm.
 - **Delen/mailen**: de analyse kan als tekst + CSV-bestand gedeeld worden via het native deelvenster
   van de telefoon (WhatsApp, Mail, etc.), met een e-mail-fallback als delen niet beschikbaar is.
-- **Alles lokaal**: alle data wordt opgeslagen in de browser op de telefoon zelf (geen server,
-  geen account nodig). Maak wel regelmatig een back-up via ⚙️ Instellingen → Back-up exporteren.
+- **Inloggen en synchroniseren**: je logt in met een account. Tellingen staan op de telefoon én in
+  de centrale database. Zonder internet kun je door blijven werken; de app verstuurt de
+  wijzigingen later. Collega's op dezelfde locatie delen hun tellingen; andere locaties zijn
+  afgeschermd.
 
 ## Installeren op je telefoon (als app-icoon, werkt ook offline)
 
-De app is een PWA (Progressive Web App), staat al live op GitHub Pages en heeft geen appstore nodig.
+De app is een PWA (Progressive Web App) en heeft geen appstore nodig.
 
-1. Open **https://syntax-error1978.github.io/Scouting/** op je telefoon in de browser.
+1. Open het adres van jullie server op je telefoon in de browser en log in.
 2. Zet 'm op je startscherm:
    - **Android (Chrome)**: menu (⋮) → "App installeren" / "Toevoegen aan startscherm".
    - **iPhone (Safari)**: deelknop (□↑) → "Zet op beginscherm".
@@ -39,21 +42,10 @@ De app is een PWA (Progressive Web App), staat al live op GitHub Pages en heeft 
    lokaal gecachet worden. Zie je een update niet verschijnen, gebruik dan ⚙️ Instellingen →
    "Controleer op updates", of sluit de app volledig af en open 'm opnieuw.
 
-### Lokaal testen zonder online hosting
-
-```bash
-cd Scouting
-python3 -m http.server 8080
-```
-
-Open daarna `http://<ip-van-je-computer>:8080` op je telefoon (moet op hetzelfde wifi-netwerk
-zitten). Let op: `mailto:`/deelfunctie werkt het prettigst via `https://`, lokaal testen via `http`
-werkt voor het invoeren en analyseren van data.
-
 ## Back-up
 
-Omdat alle data lokaal op het toestel staat (localStorage), kan deze verloren gaan als de
-browsergegevens gewist worden. Maak daarom regelmatig een back-up:
+De centrale database hoort elke nacht op de server te worden bewaard, zie
+[server/INSTALLATIE.md](server/INSTALLATIE.md). Daarnaast kun je in de app zelf een kopie maken:
 
 ⚙️ Instellingen → **Back-up exporteren** (downloadt een `.json`-bestand) en bewaar dit ergens
 veilig (bijv. mail het naar jezelf of zet het in een cloudmap). Via **Back-up importeren** kun je

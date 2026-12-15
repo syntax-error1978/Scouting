@@ -18,7 +18,7 @@
 
 <header class="app-header">
   <h1>🌿 Plantworld Scout-app</h1>
-  <span id="syncIndicator" class="sync-indicator muted" style="font-size:0.75rem;margin-right:0.5rem;">…</span>
+  <span id="syncIndicator" class="sync-indicator muted" style="font-size:0.75rem;margin-right:0.5rem;color:#fff;">…</span>
   <button id="settingsBtn" class="icon-btn" title="Instellingen &amp; back-up" aria-label="Instellingen">⚙️</button>
 </header>
 
@@ -159,7 +159,7 @@
 <div id="loginOverlay" class="modal">
   <div class="modal-content">
     <h2>🌿 Welkom</h2>
-    <p class="muted">Log in met je account van de kwekerij om te scouten. Data wordt centraal opgeslagen en gedeeld met je collega's.</p>
+    <p class="muted">Log in met je account van de kwekerij om te scouten. Tellingen worden centraal opgeslagen en gedeeld met je collega's op dezelfde locatie.</p>
     <form id="loginForm">
       <label>E-mail
         <input type="email" id="loginEmail" required autocomplete="username">
@@ -179,6 +179,9 @@
       <h2>Instellingen &amp; back-up</h2>
       <button id="closeSettings" class="icon-btn" aria-label="Sluiten">✕</button>
     </div>
+    <p id="accountInfo" class="muted"></p>
+    <button id="btnLogout" class="btn secondary">Uitloggen</button>
+    <hr>
     <label>Standaard e-mail collega's (optioneel)
       <input type="email" id="defaultEmails" placeholder="collega1@bedrijf.nl, collega2@bedrijf.nl">
     </label>
@@ -198,7 +201,7 @@
     <button id="btnAddDept" class="btn secondary">+ Afdeling toevoegen</button>
     <hr>
     <h3>Back-up</h3>
-    <p class="muted">Alle data staat lokaal in deze browser/telefoon. Maak regelmatig een back-up.</p>
+    <p class="muted">De gegevens van je locatie staan op de server. Hier kun je zelf een kopie bewaren, inclusief tellingen die nog niet verstuurd zijn.</p>
     <div class="btn-row">
       <button id="btnExportBackup" class="btn secondary">⬇️ Back-up exporteren</button>
       <button id="btnImportBackup" class="btn secondary">⬆️ Back-up importeren</button>
@@ -209,7 +212,7 @@
     <p class="muted">Zie je een update niet verschijnen? Controleer handmatig of herstart de app (volledig sluiten en opnieuw openen).</p>
     <button id="btnCheckUpdate" class="btn secondary">🔄 Controleer op updates</button>
     <hr>
-    <button id="btnResetData" class="btn danger">🗑️ Alle data wissen</button>
+    <button id="btnResetData" class="btn danger">🗑️ Gegevens op deze telefoon wissen</button>
     <p class="copyright">© <span id="copyrightYear"></span> Remco &amp; Claude</p>
   </div>
 </div>

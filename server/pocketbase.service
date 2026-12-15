@@ -1,0 +1,16 @@
+[Unit]
+Description=PocketBase (scouting-app backend)
+After=network.target
+
+[Service]
+Type=simple
+User=pocketbase
+Group=pocketbase
+LimitNOFILE=4096
+Restart=always
+RestartSec=5
+WorkingDirectory=/opt/pocketbase
+ExecStart=/opt/pocketbase/pocketbase serve --http=127.0.0.1:8090
+
+[Install]
+WantedBy=multi-user.target

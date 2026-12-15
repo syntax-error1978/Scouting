@@ -1,0 +1,29 @@
+scouting.voorbeeld.nl {
+	encode gzip
+
+	handle /api/* {
+		# Inloggen als databasebeheerder alleen vanaf het thuisnetwerk
+		@beheer_van_buiten {
+			path /api/collections/_superusers/* /api/collections/pbc_3142635823/*
+			not remote_ip private_ranges
+		}
+		respond @beheer_van_buiten 404
+
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle /_/* {
+		# Beheerpagina van de database alleen vanaf het thuisnetwerk
+		@van_buiten not remote_ip private_ranges
+		respond @van_buiten 404
+
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	handle {
+		root * /var/www/scouting
+		try_files {path} /index.html
+		file_server {
+			hide .git .github
+		}
+	}
+}
