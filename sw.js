@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scouting-cache-v15';
+const CACHE_NAME = 'scouting-cache-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -13,8 +13,12 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', event => {
+  // 'reload' haalt alles echt van de server. Zonder dat kan de browser oude
+  // bestanden uit zijn eigen cache teruggeven en blijft de oude app staan.
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
