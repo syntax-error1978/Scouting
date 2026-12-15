@@ -22,6 +22,8 @@ De app draait op een eigen server met een centrale database. Zie
   totalen per insect, aandachtspunten (kaarten/feromonen die aan vervanging toe zijn) en een
   grafiek per vak en per Duponchelia-vangbak. De volledige cijfers per vak staan alleen in de
   e-mail/CSV-export, niet los op het scherm.
+- **Jaaroverzicht** (Analyse-tab): per afdeling een rij per vak en een kolom per week. Hoe donkerder het
+  vakje, hoe meer er die week is gevonden. Te kiezen per plaagsoort, Duponchelia en jaar.
 - **Delen/mailen**: de analyse kan als tekst + CSV-bestand gedeeld worden via het native deelvenster
   van de telefoon (WhatsApp, Mail, etc.), met een e-mail-fallback als delen niet beschikbaar is.
 - **Inloggen en synchroniseren**: je logt in met een account. Tellingen staan op de telefoon én in

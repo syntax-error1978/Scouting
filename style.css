@@ -338,6 +338,34 @@ th { color: var(--muted); font-weight: 600; }
   .selectors, .insect-grid, .totals-grid { grid-template-columns: 1fr; }
 }
 
+/* --- Jaaroverzicht plaagontwikkeling --- */
+.year-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.year-head select { width: auto; }
+.year-pests { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.year-pests button {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.5rem 0.7rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.85rem;
+}
+.year-pests button[aria-pressed="true"] { border-color: var(--primary); background: var(--secondary); font-weight: 600; }
+.year-dot { width: 10px; height: 10px; border-radius: 50%; }
+#yearMaps h3 { font-size: 0.9rem; margin: 0.8rem 0 0.3rem; }
+.year-scroll { overflow-x: auto; position: relative; padding-bottom: 0.4rem; }
+.year-grid { display: grid; gap: 2px; align-items: center; min-width: max-content; }
+.year-month { font-size: 0.7rem; color: var(--muted); }
+.year-row {
+  position: sticky; left: 0; z-index: 1; align-self: stretch; display: flex; align-items: center;
+  padding-right: 0.4rem; background: var(--surface); font-size: 0.72rem; color: var(--muted); white-space: nowrap;
+}
+.year-cell { height: 18px; padding: 0; border: 0; border-radius: 3px; cursor: pointer; }
+.year-cell.none, .year-legend i.none { background: transparent; box-shadow: inset 0 0 0 1px var(--border); }
+.year-cell.future { background: transparent; }
+.year-cell.picked { outline: 2px solid var(--text); outline-offset: -1px; }
+.year-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.7rem; margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.year-legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.year-legend i { width: 13px; height: 13px; border-radius: 3px; }
+.year-detail { margin-top: 0.6rem; padding: 0.6rem 0.7rem; border-radius: 8px; background: var(--secondary); color: var(--secondary-text); font-size: 0.88rem; }
+
 /* --- Modal scroll-lock: achterliggende pagina op slot zolang een modal open is --- */
 body.modal-open {
   overflow: hidden;
